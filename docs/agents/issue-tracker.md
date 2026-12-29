@@ -1,11 +1,10 @@
-# Issue tracker: local markdown
+# Issue tracker: GitHub
 
-Issues and specs for this repo live as markdown files under `.scratch/`.
+Issues and specs for this repo live in GitHub Issues on `monkeylumps/Party-Box`, managed via the `gh` CLI.
 
-- Specs: `.scratch/specs/<feature>-spec.md`
-- Tickets: `.scratch/<feature>/<n>-<slug>.md`, one file per ticket
-- Triage state is recorded as a `label:` line in each file's front matter, using the canonical vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.
-
-There is no GitHub/GitLab remote tooling configured for this repo (gh CLI not installed). If that changes, re-run `/setup-matt-pocock-skills` to switch trackers.
+- Create issues with `gh issue create`; read them with `gh issue view`.
+- Triage state is expressed as GitHub labels using the canonical vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.
+- Specs are published as issues labeled `ready-for-agent` (no additional triage needed).
+- Historical note: the MVP spec was first drafted as local markdown under `.scratch/specs/` before GitHub tracking was enabled; `.scratch/` remains usable for scratch work.
 
 PRs as a request surface: off.
