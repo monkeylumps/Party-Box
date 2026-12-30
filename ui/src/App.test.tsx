@@ -17,8 +17,10 @@ describe('App', () => {
 
     render(<App />)
 
-    // While the request is in flight, the shell shows a loading state.
-    expect(screen.getByText(/loading/i)).toBeTruthy()
+    // While the request is in flight, the shell shows a loading state —
+    // and not yet the empty-queue message.
+    expect(screen.queryByText(/loading/i)).not.toBeNull()
+    expect(screen.queryByText('queue is empty - add something!')).toBeNull()
 
     // The fetch targets the versioned endpoint, not the legacy /api/queue
     // alias (the API versioning ticket marks the alias for later removal).

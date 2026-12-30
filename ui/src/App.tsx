@@ -38,9 +38,11 @@ function App() {
       .then((data) => {
         if (!cancelled) setSnapshot(data)
       })
-      .catch(() => {
+      .catch((err) => {
         // Skeleton scope: a failed fetch must not crash the shell — the
-        // empty-queue message below doubles as the fallback.
+        // empty-queue message below doubles as the fallback. Log it so a
+        // dead backend is diagnosable instead of looking like an empty queue.
+        console.error('Failed to load queue snapshot:', err)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
