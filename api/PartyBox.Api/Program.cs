@@ -22,7 +22,25 @@ builder.Services.AddSingleton<QueueCoordinator>(sp => new QueueCoordinator(
     sp.GetRequiredService<IKodiPlayer>(),
     () => new QueueSnapshot([], null)));
 
+// Ticket #19: Swagger UI for testing the versioned API. AddEndpointsApiExplorer
+// lets Swashbuckle discover the minimal-API endpoints (the apiV1 group below);
+// AddSwaggerGen generates the OpenAPI document served at /swagger/v1/swagger.json.
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
 var app = builder.Build();
+
+// Ticket #19: serve the OpenAPI document and the Swagger UI. Registered before
+// the SPA static-files/fallback below (ticket #18) so /swagger/* is handled here
+// and never swallowed by the SPA fallback. UseSwagger serves the document at
+// /swagger/v1/swagger.json; UseSwaggerUI serves /swagger/index.html and redirects
+// /swagger to it. Swashbuckle is pinned to 10.3.1 (see csproj) to preserve the
+// Microsoft.OpenApi 2.7.5 security pin.
+app.UseSwagger();
+app.UseSwaggerUI(options =>
+{
+    options.SwaggerEndpoint("/swagger/v1/swagger.json", "Party Box API v1");
+});
 
 // Ticket #12: URL major-version versioning (expand phase of an expand-contract
 // move). Current major version is 1: every endpoint is mapped under
