@@ -63,3 +63,112 @@ body {
   font-size: 1rem;
   color: var(--text);
 }
+
+/* Ticket #4: search UI — mobile-first. Full-width controls, comfortable tap
+   targets (~44px), and a results list that wraps instead of overflowing a
+   narrow phone screen. */
+.search {
+  width: 100%;
+  max-width: 40rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.search-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.search-label {
+  font-size: 0.9rem;
+  color: var(--text-h);
+  text-align: left;
+}
+
+.search-row {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0; /* let the input shrink instead of overflowing the row */
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  font-size: 1rem;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--text);
+  border-radius: 0.5rem;
+}
+
+.search-button {
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: none;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.search-hint,
+.search-error {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.search-error {
+  color: #dc2626;
+}
+
+.search-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  border: 1px solid var(--text);
+  border-radius: 0.5rem;
+  text-align: left;
+}
+
+.search-thumb {
+  width: 7.5rem; /* 16:9 at 120px — legible on a phone, cheap to load */
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0.375rem;
+  flex-shrink: 0;
+}
+
+.search-result-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0; /* allow text to wrap/truncate instead of overflowing */
+}
+
+.search-result-title {
+  color: var(--text-h);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.search-result-meta {
+  font-size: 0.85rem;
+}

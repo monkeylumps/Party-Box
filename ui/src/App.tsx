@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { SearchView } from './SearchView'
 
 // Mirror of the backend QueueSnapshot contract (camelCase JSON), per the
 // ticket #15 handoff spec and api/PartyBox.Api/Contracts.cs.
@@ -68,6 +69,9 @@ function App() {
         // meaningful to render here yet.
         null
       )}
+      {/* Ticket #4: guest search — search YouTube and see pickable results.
+          Adding a result to the queue arrives with ticket #5. */}
+      <SearchView />
     </main>
   )
 }

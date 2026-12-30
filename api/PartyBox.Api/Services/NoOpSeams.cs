@@ -2,12 +2,8 @@ namespace PartyBox.Api.Services;
 
 // No-op stand-ins for the external seams (spec: Testing Decisions — these are the
 // only faked boundaries). The real implementations replace these in the feature tickets.
-
-public sealed class NoOpYouTubeSearch : IYouTubeSearch
-{
-    public Task<IReadOnlyList<YouTubeSearchResult>> SearchAsync(string query, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<YouTubeSearchResult>>(Array.Empty<YouTubeSearchResult>());
-}
+// IYouTubeSearch's no-op was removed with ticket #4, which lands the real
+// YtdlpYouTubeSearch (yt-dlp via Ytdlp.NET) implementation.
 
 public sealed class NoOpKodiPlayer : IKodiPlayer
 {

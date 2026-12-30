@@ -15,6 +15,7 @@
          Microsoft.OpenApi 3.x, which would override the 2.7.5 security pin above
          (#24). 10.3.1 depends on exactly Microsoft.OpenApi 2.7.5, preserving it. -->
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
+    <PackageReference Include="Ytdlp.NET" Version="4.4.0" />
   </ItemGroup>
 
 </Project>
