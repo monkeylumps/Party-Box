@@ -23,11 +23,23 @@ builder.Services.AddSingleton<QueueCoordinator>(sp => new QueueCoordinator(
 
 var app = builder.Build();
 
+// Ticket #12: URL major-version versioning (expand phase of an expand-contract
+// move). Current major version is 1: every endpoint is mapped under
+// /api/v1/... via the apiV1 group. Future endpoints adopt versioning by
+// mapping their handler on apiV1 (e.g. apiV1.MapPost("/queue", AddToQueue));
+// a future major version is a new app.MapGroup("/api/v2") with its own
+// handlers. Unknown majors (e.g. /api/v2/...) are simply unmapped and 404.
+// The unversioned /api/... routes below are legacy aliases bound to the same
+// handlers - they stay byte-identical until the later contract ticket removes
+// them; do not remove them here.
+var apiV1 = app.MapGroup("/api/v1");
+
 // Ticket #11: queue read side - trivially empty until the in-memory queue
 // store lands with ticket #5. The handler returns the QueueSnapshot contract
 // directly (serializes camelCase: items/currentItemId); it is a standalone
-// method so the versioning ticket can re-map it under /api/v1.
-app.MapGet("/api/queue", GetQueueSnapshot);
+// method shared by the versioned route and its legacy alias below.
+apiV1.MapGet("/queue", GetQueueSnapshot);
+app.MapGet("/api/queue", GetQueueSnapshot); // legacy alias (expand phase)
 
 // Ticket #13: connectable hub for the shared queue view.
 app.MapHub<PartyHub>("/hubs/party");
