@@ -36,9 +36,11 @@ public class EmptyQueueTests
     }
 
     [Fact]
-    public void Factory_ResolvesTheFakeSeams_TheAppUses()
+    public async Task Factory_ResolvesTheFakeSeams_TheAppUses()
     {
-        using var factory = new PartyBoxApiFactory();
+        // await using: WebApplicationFactory is IAsyncDisposable (same as the
+        // HTTP test above — review normalization for #16).
+        await using var factory = new PartyBoxApiFactory();
 
         // Same instances the app's DI container resolves — proves the factory
         // really replaced the no-op registrations rather than shadowing them.
