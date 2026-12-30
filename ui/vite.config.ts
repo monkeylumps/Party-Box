@@ -1,9 +1,13 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  test: {
+    // Component tests render against a DOM (jsdom), not the browser env.
+    environment: 'jsdom',
+  },
   server: {
     proxy: {
       // Dev-only: forward API calls to the Party Box backend so the SPA can
