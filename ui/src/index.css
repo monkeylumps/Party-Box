@@ -3,6 +3,8 @@
   --text-h: #08060d;
   --bg: #fff;
   --accent: #aa3bff;
+  --btn-text: #fff;
+  --error: #dc2626;
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
 
@@ -22,6 +24,8 @@
     --text-h: #f3f4f6;
     --bg: #16171d;
     --accent: #c084fc;
+    --btn-text: #fff;
+    --error: #f87171;
   }
 }
 
@@ -111,7 +115,7 @@ body {
   padding: 0 1.25rem;
   font-size: 1rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--btn-text);
   background: var(--accent);
   border: none;
   border-radius: 0.5rem;
@@ -125,7 +129,7 @@ body {
 }
 
 .search-error {
-  color: #dc2626;
+  color: var(--error);
 }
 
 .search-results {

@@ -15,6 +15,10 @@
          Microsoft.OpenApi 3.x, which would override the 2.7.5 security pin above
          (#24). 10.3.1 depends on exactly Microsoft.OpenApi 2.7.5, preserving it. -->
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
+    <!-- Ticket #4: YouTube search shells out to the yt-dlp binary through this
+         wrapper (no YouTube Data API, no quota). The binary is a deployment
+         dependency — see docs/DEPLOYMENT.md. Pinned 4.4.0; the flat-playlist
+         probe GetMetadataAsync uses was verified against the library source. -->
     <PackageReference Include="Ytdlp.NET" Version="4.4.0" />
   </ItemGroup>
 

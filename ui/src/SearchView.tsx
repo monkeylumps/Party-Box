@@ -7,6 +7,8 @@ import type { FormEvent } from 'react'
 // search results. States follow the acceptance criteria: idle, empty
 // query, searching, results, no results, and failure (backend 502).
 
+// Mirror of the backend YouTubeSearchResult contract (camelCase JSON), per
+// api/PartyBox.Api/Contracts.cs — same pattern as App.tsx's QueueSnapshot.
 interface SearchResult {
   videoId: string
   title: string
@@ -20,10 +22,10 @@ type SearchState =
   | { kind: 'emptyQuery' }
   | { kind: 'loading'; query: string }
   | { kind: 'results'; query: string; results: SearchResult[] }
-  | { kind: 'error'; query: string }
+  | { kind: 'error' }
 
 // Seconds -> "m:ss" or "h:mm:ss" (e.g. 212 -> "3:32", 5047 -> "1:24:07").
-export function formatDuration(totalSeconds: number): string {
+function formatDuration(totalSeconds: number): string {
   const s = Math.max(0, Math.round(totalSeconds))
   const hours = Math.floor(s / 3600)
   const minutes = Math.floor((s % 3600) / 60)
@@ -51,7 +53,7 @@ export function SearchView() {
       const response = await fetch(`/api/v1/search?q=${encodeURIComponent(trimmed)}`)
       if (!response.ok) {
         // Includes the backend's 502 (yt-dlp upstream failure).
-        setState({ kind: 'error', query: trimmed })
+        setState({ kind: 'error' })
         return
       }
       const results = (await response.json()) as SearchResult[]
@@ -59,7 +61,7 @@ export function SearchView() {
     } catch {
       // Network-level failure (server unreachable): same user-facing state
       // as a non-OK response — "search failed, try again".
-      setState({ kind: 'error', query: trimmed })
+      setState({ kind: 'error' })
     }
   }
 

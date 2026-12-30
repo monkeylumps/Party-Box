@@ -42,11 +42,12 @@ public sealed class YtdlpYouTubeSearch : IYouTubeSearch
         var metadata = await _ytdlp.GetMetadataAsync($"ytsearch{ResultCount}:{trimmed}", ct);
         if (metadata is null)
         {
-            // GetMetadataAsync returns null when the probe fails (binary
-            // missing, extraction error, cancellation). Surface it so the
-            // endpoint answers 502 instead of pretending the search succeeded
-            // with zero results — a dead yt-dlp must look different from a
-            // query with no matches.
+            // Ytdlp.NET swallows cancellation internally and also returns null
+            // when the probe fails (binary missing, extraction error). Re-check
+            // the token first so a cancelled request surfaces as
+            // OperationCanceledException — the endpoint aborts it quietly
+            // instead of logging an upstream failure and answering 502.
+            ct.ThrowIfCancellationRequested();
             throw new InvalidOperationException(
                 $"yt-dlp search probe failed for query '{trimmed}' (missing binary or extraction error).");
         }
@@ -61,12 +62,20 @@ public sealed class YtdlpYouTubeSearch : IYouTubeSearch
             .ToList();
     }
 
-    private static YouTubeSearchResult ToResult(Entry entry) => new(
-        VideoId: entry.Id,
-        Title: entry.Title ?? string.Empty,
-        ThumbnailUrl: PickThumbnailUrl(entry.Thumbnails),
-        DurationSeconds: entry.Duration is { } duration ? (int)Math.Round(duration) : 0,
-        Channel: FirstNonEmpty(entry.Channel, entry.Uploader) ?? string.Empty);
+    private static YouTubeSearchResult ToResult(Entry entry)
+    {
+        // Flat ytsearch entries may carry the channel under either field.
+        var channel = !string.IsNullOrWhiteSpace(entry.Channel) ? entry.Channel : entry.Uploader;
+
+        return new(
+            // The caller's Where filter guarantees a non-blank Id; the compiler
+            // just can't see through it.
+            VideoId: entry.Id!,
+            Title: entry.Title ?? string.Empty,
+            ThumbnailUrl: PickThumbnailUrl(entry.Thumbnails),
+            DurationSeconds: entry.Duration is { } duration ? (int)Math.Round(duration) : 0,
+            Channel: channel ?? string.Empty);
+    }
 
     // Flat ytsearch entries carry several thumbnail resolutions. Prefer
     // mqdefault (~320x180): legible on a phone, cheap to load; fall back to
@@ -84,9 +93,6 @@ public sealed class YtdlpYouTubeSearch : IYouTubeSearch
             .Select(t => t.Url)
             .FirstOrDefault();
     }
-
-    private static string? FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
 
     /// <summary>
     /// Routes Ytdlp.NET's own logging into the app's ILogger pipeline so
