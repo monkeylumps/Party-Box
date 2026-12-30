@@ -51,3 +51,7 @@ _ = app.Services.GetRequiredService<QueueCoordinator>();
 app.Run();
 
 static QueueSnapshot GetQueueSnapshot() => new([], null);
+
+// Ticket #16: makes the top-level-statements Program class public so
+// WebApplicationFactory<Program> in the integration tests can reference it.
+public partial class Program { }
