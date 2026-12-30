@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.FileProviders;
 using PartyBox.Api;
 using PartyBox.Api.Hubs;
 using PartyBox.Api.Services;
@@ -43,6 +44,42 @@ app.MapGet("/api/queue", GetQueueSnapshot); // legacy alias (expand phase)
 
 // Ticket #13: connectable hub for the shared queue view.
 app.MapHub<PartyHub>("/hubs/party");
+
+// Ticket #18: single-process LAN deployment - serve the built SPA from the
+// same port as the API. Registered after the API/hub mappings so /api and
+// /hubs endpoints always win; the fallback additionally refuses to serve
+// index.html for unmatched /api and /hubs paths (they 404 instead).
+// The dist location comes from configuration ("Ui:DistPath" in
+// appsettings.json), resolved relative to the content root, so nothing is
+// hardcoded to a dev checkout path. If the directory is missing (e.g. the
+// UI was never built), the API still runs without the SPA.
+var uiDistSetting = app.Configuration["Ui:DistPath"] ?? "../../ui/dist";
+var uiDistPath = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, uiDistSetting));
+
+if (Directory.Exists(uiDistPath))
+{
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(uiDistPath),
+    });
+
+    var indexFile = Path.Combine(uiDistPath, "index.html");
+    app.MapFallback(async context =>
+    {
+        var path = context.Request.Path;
+        if (path.StartsWithSegments("/api") || path.StartsWithSegments("/hubs") || !File.Exists(indexFile))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        context.Response.ContentType = "text/html";
+        await context.Response.SendFileAsync(indexFile);
+    });
+}
+else
+{
+    app.Logger.LogWarning("UI dist directory not found at {UiDistPath}; serving API only (run 'npm run build' in ui/).", uiDistPath);
+}
 
 // Construct the coordinator now (not on first resolve) so the
 // PlaybackStopped subscription exists from startup.
