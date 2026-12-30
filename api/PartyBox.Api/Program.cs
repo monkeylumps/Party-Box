@@ -46,17 +46,32 @@ app.MapGet("/api/queue", GetQueueSnapshot); // legacy alias (expand phase)
 app.MapHub<PartyHub>("/hubs/party");
 
 // Ticket #18: single-process LAN deployment - serve the built SPA from the
-// same port as the API. Registered after the API/hub mappings so /api and
-// /hubs endpoints always win; the fallback additionally refuses to serve
-// index.html for unmatched /api and /hubs paths (they 404 instead).
+// same port as the API. The fallback endpoint below only fires when no
+// API/hub endpoint matched the request, and it additionally 404s unmatched
+// /api and /hubs paths instead of serving index.html - that guard (not the
+// registration order) is what keeps /api and /hubs from being swallowed.
 // The dist location comes from configuration ("Ui:DistPath" in
 // appsettings.json), resolved relative to the content root, so nothing is
-// hardcoded to a dev checkout path. If the directory is missing (e.g. the
-// UI was never built), the API still runs without the SPA.
-var uiDistSetting = app.Configuration["Ui:DistPath"] ?? "../../ui/dist";
-var uiDistPath = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, uiDistSetting));
+// hardcoded to a dev checkout path. If the key is missing, malformed, or the
+// directory does not exist (e.g. the UI was never built), the API still runs
+// without the SPA and a warning is logged.
+var configuredDist = app.Configuration["Ui:DistPath"];
+string? uiDistPath = null;
+if (!string.IsNullOrWhiteSpace(configuredDist))
+{
+    try
+    {
+        uiDistPath = Path.IsPathRooted(configuredDist)
+            ? configuredDist
+            : Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, configuredDist));
+    }
+    catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+    {
+        app.Logger.LogWarning("Ui:DistPath '{ConfiguredDist}' is not a valid path; serving API only.", configuredDist);
+    }
+}
 
-if (Directory.Exists(uiDistPath))
+if (uiDistPath is not null && Directory.Exists(uiDistPath))
 {
     app.UseStaticFiles(new StaticFileOptions
     {
@@ -67,6 +82,9 @@ if (Directory.Exists(uiDistPath))
     app.MapFallback(async context =>
     {
         var path = context.Request.Path;
+        // Keep unmatched /api and /hubs paths out of the SPA fallback: they
+        // are API/hub surface, so a miss there is a 404, not index.html.
+        // (Segment-boundary match: "/apifoo" does not start with "/api".)
         if (path.StartsWithSegments("/api") || path.StartsWithSegments("/hubs") || !File.Exists(indexFile))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -78,7 +96,7 @@ if (Directory.Exists(uiDistPath))
 }
 else
 {
-    app.Logger.LogWarning("UI dist directory not found at {UiDistPath}; serving API only (run 'npm run build' in ui/).", uiDistPath);
+    app.Logger.LogWarning("UI dist directory not found at {UiDistPath}; serving API only (run 'npm run build' in ui/ or set Ui:DistPath).", uiDistPath ?? configuredDist);
 }
 
 // Construct the coordinator now (not on first resolve) so the
