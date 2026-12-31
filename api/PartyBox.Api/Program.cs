@@ -23,8 +23,8 @@ builder.Services.AddSingleton<IKodiPlayer>(sp => new KodiJsonRpcPlayer(
 // Ticket #63 (#47 part 2): the in-memory queue store is the single source of
 // truth behind POST /api/v1/queue and the GET snapshot. Registered as a
 // singleton so every request shares one store instance (thread-safe via the
-// store's own lock). QueueCoordinator's snapshot source is intentionally left
-// untouched here - it stays empty until the auto-start/live-view ticket.
+// store's own lock). Ticket #69 (#48 part 2): QueueCoordinator's snapshot
+// source now reads from this store (see the registration below).
 builder.Services.AddSingleton<QueueStore>();
 
 // Ticket #63: serialize enums as strings on the wire. #47's contract requires
@@ -38,12 +38,13 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 // Ticket #13: real-time path. SignalR ships with the ASP.NET Core shared
 // framework, so no extra package is needed. The coordinator is constructed
 // eagerly below so its PlaybackStopped subscription is live from startup;
-// the snapshot source stays empty until the queue store lands (ticket #5).
+// ticket #69 (#48 part 2) points its snapshot source at the real QueueStore
+// singleton registered above — the same instance the queue endpoints write to.
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<QueueCoordinator>(sp => new QueueCoordinator(
     sp.GetRequiredService<IHubContext<PartyHub>>(),
     sp.GetRequiredService<IKodiPlayer>(),
-    () => new QueueSnapshot([], null)));
+    sp.GetRequiredService<QueueStore>().GetSnapshot));
 
 // Ticket #19: Swagger UI for testing the versioned API. AddEndpointsApiExplorer
 // lets Swashbuckle discover the minimal-API endpoints (the apiV1 group below);
