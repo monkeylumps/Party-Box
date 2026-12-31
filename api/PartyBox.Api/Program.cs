@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.FileProviders;
 using PartyBox.Api;
@@ -18,6 +19,21 @@ builder.Services.AddSingleton<IYouTubeSearch, YtdlpYouTubeSearch>();
 builder.Services.AddSingleton<IKodiPlayer>(sp => new KodiJsonRpcPlayer(
     sp.GetRequiredService<IConfiguration>(),
     sp.GetRequiredService<ILogger<KodiJsonRpcPlayer>>()));
+
+// Ticket #63 (#47 part 2): the in-memory queue store is the single source of
+// truth behind POST /api/v1/queue and the GET snapshot. Registered as a
+// singleton so every request shares one store instance (thread-safe via the
+// store's own lock). QueueCoordinator's snapshot source is intentionally left
+// untouched here - it stays empty until the auto-start/live-view ticket.
+builder.Services.AddSingleton<QueueStore>();
+
+// Ticket #63: serialize enums as strings on the wire. #47's contract requires
+// "status": "Queued" (not a numeric enum) on QueueItem. Done via
+// ConfigureHttpJsonOptions (not an attribute on the enum) because Contracts.cs
+// is off-limits for this ticket. This does not change camelCase property names
+// and does not touch the SignalR protocol.
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // Ticket #13: real-time path. SignalR ships with the ASP.NET Core shared
 // framework, so no extra package is needed. The coordinator is constructed
@@ -60,12 +76,15 @@ app.UseSwaggerUI(options =>
 // them; do not remove them here.
 var apiV1 = app.MapGroup("/api/v1");
 
-// Ticket #11: queue read side - trivially empty until the in-memory queue
-// store lands with ticket #5. The handler returns the QueueSnapshot contract
-// directly (serializes camelCase: items/currentItemId); it is a standalone
-// method shared by the versioned route and its legacy alias below.
+// Ticket #11/#63: queue read side. GET returns the store's snapshot (empty on a
+// fresh store); POST /api/v1/queue adds an item. Both GET mappings share
+// GetQueueSnapshot, so the versioned route and the legacy alias stay
+// byte-identical. The POST is versioned ONLY - no legacy /api/queue alias,
+// because the alias pattern exists solely for pre-versioning endpoints (#12);
+// new endpoints are versioned from the start (same precedent as SearchYouTube).
 apiV1.MapGet("/queue", GetQueueSnapshot);
 app.MapGet("/api/queue", GetQueueSnapshot); // legacy alias (expand phase)
+apiV1.MapPost("/queue", AddToQueue);
 
 // Ticket #35: YouTube search - the real seam (YtdlpYouTubeSearch via yt-dlp).
 // Versioned only, NO legacy alias: the /api/... alias pattern exists solely for
@@ -136,7 +155,35 @@ _ = app.Services.GetRequiredService<QueueCoordinator>();
 
 app.Run();
 
-static QueueSnapshot GetQueueSnapshot() => new([], null);
+static QueueSnapshot GetQueueSnapshot(QueueStore store) => store.GetSnapshot();
+
+// Ticket #63 (#47 part 2): guest add-to-queue. Minimal-API parameter binding
+// injects the QueueStore singleton and deserializes the camelCase JSON body into
+// AddToQueueRequest (declared at the bottom of this file; Contracts.cs must not
+// change). Blank/missing videoId, title or addedBy - or a negative
+// durationSeconds - is rejected with a 400 { error } body, mirroring the
+// blank-q guard in SearchYouTube. A missing durationSeconds binds to 0 and is
+// accepted (#47 does not list it as a 400 case). On success the created
+// QueueItem is returned as 201; a Location header is not part of the contract.
+static IResult AddToQueue(QueueStore store, AddToQueueRequest request)
+{
+    if (string.IsNullOrWhiteSpace(request.VideoId)
+        || string.IsNullOrWhiteSpace(request.Title)
+        || string.IsNullOrWhiteSpace(request.AddedBy)
+        || request.DurationSeconds < 0)
+    {
+        return Results.BadRequest(new { error = "videoId, title and addedBy are required, and durationSeconds must not be negative." });
+    }
+
+    var stored = store.Add(
+        request.VideoId!,
+        request.Title!,
+        request.ThumbnailUrl,
+        request.DurationSeconds,
+        request.AddedBy!);
+
+    return Results.Json(stored, statusCode: StatusCodes.Status201Created);
+}
 
 // Ticket #35: standalone handler (same pattern as GetQueueSnapshot); minimal-API
 // parameter binding injects IYouTubeSearch, ILogger and the request CancellationToken
@@ -172,6 +219,11 @@ static async Task<IResult> SearchYouTube(
             statusCode: StatusCodes.Status502BadGateway);
     }
 }
+
+// Ticket #63: request binding record for POST /api/v1/queue (declared here,
+// next to the Program class, because Contracts.cs is off-limits). Wire JSON is
+// camelCase: { videoId, title, thumbnailUrl, durationSeconds, addedBy }.
+record AddToQueueRequest(string? VideoId, string? Title, string? ThumbnailUrl, int DurationSeconds, string? AddedBy);
 
 // Ticket #16: makes the top-level-statements Program class public so
 // WebApplicationFactory<Program> in the integration tests can reference it.
