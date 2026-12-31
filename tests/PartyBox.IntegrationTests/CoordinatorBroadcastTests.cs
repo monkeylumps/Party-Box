@@ -43,11 +43,7 @@ public class CoordinatorBroadcastTests
         var snapshot = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         // The real QueueStore's content, not the old placeholder's empty list.
-        var item = Assert.Single(snapshot.Items);
-        Assert.Equal(VideoId, item.VideoId);
-        Assert.Equal(Title, item.Title);
-        Assert.Equal(AddedBy, item.AddedBy);
-        Assert.Null(snapshot.CurrentItemId);
+        AssertCarriesTheAddedItem(snapshot);
     }
 
     [Fact]
@@ -71,6 +67,14 @@ public class CoordinatorBroadcastTests
 
         var snapshot = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
+        AssertCarriesTheAddedItem(snapshot);
+    }
+
+    // Shared assertion tail (QueueAddTests precedent: extract repeated shapes
+    // into private helpers so the two tests can't drift apart): the received
+    // snapshot must carry exactly the added item, nothing else.
+    private static void AssertCarriesTheAddedItem(QueueSnapshot snapshot)
+    {
         var item = Assert.Single(snapshot.Items);
         Assert.Equal(VideoId, item.VideoId);
         Assert.Equal(Title, item.Title);
@@ -101,4 +105,4 @@ public class CoordinatorBroadcastTests
                 options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
             })
             .Build();
-}
+}
