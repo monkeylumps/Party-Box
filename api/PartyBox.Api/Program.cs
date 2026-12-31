@@ -6,10 +6,11 @@ using PartyBox.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// External seams registered as no-op singletons so the app boots end to end.
-// The real implementations (yt-dlp search via Ytdlp.NET, Kodi JSON-RPC player)
-// replace these in the feature tickets (#4-#9).
-builder.Services.AddSingleton<IYouTubeSearch, NoOpYouTubeSearch>();
+// External seams. Ticket #35: YouTube search now uses the real yt-dlp-backed
+// implementation (YtdlpYouTubeSearch, ticket #34). The yt-dlp binary is a
+// deployment dependency resolved via YouTube:YtdlpPath (deployment docs arrive
+// with work item 6 of #4). Kodi playback stays a no-op until its feature ticket.
+builder.Services.AddSingleton<IYouTubeSearch, YtdlpYouTubeSearch>();
 builder.Services.AddSingleton<IKodiPlayer, NoOpKodiPlayer>();
 
 // Ticket #13: real-time path. SignalR ships with the ASP.NET Core shared
@@ -59,6 +60,12 @@ var apiV1 = app.MapGroup("/api/v1");
 // method shared by the versioned route and its legacy alias below.
 apiV1.MapGet("/queue", GetQueueSnapshot);
 app.MapGet("/api/queue", GetQueueSnapshot); // legacy alias (expand phase)
+
+// Ticket #35: YouTube search - the real seam (YtdlpYouTubeSearch via yt-dlp).
+// Versioned only, NO legacy alias: the /api/... alias pattern exists solely for
+// endpoints that predate versioning (#12); new endpoints are versioned from the
+// start. Guest-facing: returns the ranked search results as a camelCase array.
+apiV1.MapGet("/search", SearchYouTube);
 
 // Ticket #13: connectable hub for the shared queue view.
 app.MapHub<PartyHub>("/hubs/party");
@@ -124,6 +131,41 @@ _ = app.Services.GetRequiredService<QueueCoordinator>();
 app.Run();
 
 static QueueSnapshot GetQueueSnapshot() => new([], null);
+
+// Ticket #35: standalone handler (same pattern as GetQueueSnapshot); minimal-API
+// parameter binding injects IYouTubeSearch, ILogger and the request CancellationToken
+// from DI. Blank/missing q is rejected before the seam is touched; a seam failure
+// (anything but client cancellation) is logged and surfaced as a 502 so guests can
+// tell "upstream broken" apart from "no results".
+static async Task<IResult> SearchYouTube(
+    string? q, IYouTubeSearch search, ILogger<Program> logger, CancellationToken ct)
+{
+    if (string.IsNullOrWhiteSpace(q))
+    {
+        return Results.BadRequest(new { error = "Query parameter 'q' is required." });
+    }
+
+    try
+    {
+        var results = await search.SearchAsync(q, ct);
+        return Results.Ok(results); // serializes camelCase via the default JSON options
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+        // Client disconnected mid-search: not an error - rethrow quietly, no 502,
+        // no error log.
+        throw;
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "YouTube search failed for query '{Query}'.", q);
+        // No Results.BadGateway helper exists and Results.StatusCode takes no body,
+        // so the 502 + JSON error body goes through Results.Json.
+        return Results.Json(
+            new { error = "Search failed; please try again." },
+            statusCode: StatusCodes.Status502BadGateway);
+    }
+}
 
 // Ticket #16: makes the top-level-statements Program class public so
 // WebApplicationFactory<Program> in the integration tests can reference it.
