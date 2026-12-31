@@ -21,6 +21,9 @@ public class QueueAddTests
     private const string ValidTitle = "Daft Punk - Around the World";
     private const string ValidThumbnailUrl = "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg";
     private const string ValidAddedBy = "dan";
+    // Single source of truth for the fixture duration: the wire JSON default
+    // AND the echoed-value assertion, so the two can never drift apart.
+    private const string ValidDurationSecondsJson = "222";
 
     [Fact]
     public async Task Post_ValidBody_Returns_201_With_CreatedItem()
@@ -42,10 +45,10 @@ public class QueueAddTests
         Assert.Equal(ValidVideoId, root.GetProperty("videoId").GetString());
         Assert.Equal(ValidTitle, root.GetProperty("title").GetString());
         Assert.Equal(ValidThumbnailUrl, root.GetProperty("thumbnailUrl").GetString());
-        Assert.Equal(222, root.GetProperty("durationSeconds").GetInt32());
+        Assert.Equal(int.Parse(ValidDurationSecondsJson), root.GetProperty("durationSeconds").GetInt32());
         Assert.Equal(ValidAddedBy, root.GetProperty("addedBy").GetString());
         AssertQueuedStringStatus(root);
-        _ = AssertServerAssignedFields(root);
+        AssertServerAssignedFields(root);
 
         // The wire shape is exactly the camelCase QueueItem contract — no
         // extra, no missing properties. EnumerateObject reads property names
@@ -89,7 +92,7 @@ public class QueueAddTests
         var item = root.GetProperty("items")[0];
         Assert.Equal(ValidAddedBy, item.GetProperty("addedBy").GetString());
         AssertQueuedStringStatus(item);
-        _ = AssertServerAssignedFields(item);
+        AssertServerAssignedFields(item);
     }
 
     [Fact]
@@ -221,7 +224,7 @@ public class QueueAddTests
         string? videoId = ValidVideoId,
         string? title = ValidTitle,
         string? thumbnailUrl = ValidThumbnailUrl,
-        string? durationSeconds = "222",
+        string? durationSeconds = ValidDurationSecondsJson,
         string? addedBy = ValidAddedBy)
     {
         var fields = new List<string>();
@@ -249,7 +252,7 @@ public class QueueAddTests
     // The server-assigned pair: id is a non-empty Guid, addedAtUtc parses as
     // a timestamp close to now — a client-sent value, a fixed constant, or a
     // default (MinValue) timestamp cannot pass the recency bound.
-    private static (Guid Id, DateTimeOffset AddedAtUtc) AssertServerAssignedFields(JsonElement item)
+    private static void AssertServerAssignedFields(JsonElement item)
     {
         var id = item.GetProperty("id");
         Assert.Equal(JsonValueKind.String, id.ValueKind);
@@ -263,7 +266,5 @@ public class QueueAddTests
             $"addedAtUtc must parse as a timestamp, was '{addedAtUtc.GetString()}'");
         Assert.InRange(parsedAddedAtUtc,
             DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(5));
-
-        return (parsedId, parsedAddedAtUtc);
     }
 }
