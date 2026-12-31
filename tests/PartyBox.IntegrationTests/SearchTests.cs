@@ -26,9 +26,9 @@ public class SearchTests
         var response = await client.GetAsync("/api/v1/search?q=daft+punk");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        // Read the raw JSON to prove the wire names are camelCase: JsonElement
-        // property lookup is case-sensitive, so GetProperty("videoId") only
-        // resolves if the serializer emitted the camelCase name.
+        // Read the raw JSON to prove the wire names are camelCase on every
+        // item: EnumerateObject reads property names exactly as written, so
+        // the check involves no case-sensitivity assumption.
         var json = await response.Content.ReadAsStringAsync();
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -42,9 +42,17 @@ public class SearchTests
         Assert.Equal(222, first.GetProperty("durationSeconds").GetInt32());
         Assert.Equal("Daft Punk", first.GetProperty("channel").GetString());
 
-        // Belt-and-braces: no PascalCase leak on any item.
-        Assert.DoesNotContain("\"VideoId\"", json);
-        Assert.DoesNotContain("\"DurationSeconds\"", json);
+        // Every item's wire property names are exactly the camelCase contract.
+        var expectedNames = new[] { "videoId", "title", "thumbnailUrl", "durationSeconds", "channel" };
+        foreach (var item in root.EnumerateArray())
+        {
+            var names = item.EnumerateObject().Select(p => p.Name).ToArray();
+            Assert.Equal(expectedNames.Length, names.Length);
+            foreach (var name in expectedNames)
+            {
+                Assert.Contains(name, names);
+            }
+        }
 
         // The seam saw the query ('+' decodes to a space in the query string).
         Assert.Equal("daft punk", factory.Search.LastQuery);
@@ -58,6 +66,11 @@ public class SearchTests
 
         var empty = await client.GetAsync("/api/v1/search?q=");
         Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+
+        // The acceptance criterion names whitespace q explicitly: %20 decodes
+        // to a space, which the guard must also reject before the seam.
+        var whitespace = await client.GetAsync("/api/v1/search?q=%20");
+        Assert.Equal(HttpStatusCode.BadRequest, whitespace.StatusCode);
 
         var missing = await client.GetAsync("/api/v1/search");
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
