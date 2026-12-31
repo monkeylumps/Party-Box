@@ -273,6 +273,21 @@ public sealed class KodiPlayerTests
         Assert.DoesNotContain(logger.Entries, e => e.Level == LogLevel.Error);
     }
 
+    [Fact]
+    public async Task PauseAsync_Honours_The_CancellationToken()
+    {
+        // Ticket #54 contract: "All three go through the existing SendRpcAsync
+        // chokepoint and honour CancellationToken." Part 1 pinned this for
+        // PlayAsync; this pins it for the new commands (the chokepoint threading
+        // is shared, so one command covers the facet).
+        var stub = new StubKodiTransport { Delay = TimeSpan.FromMilliseconds(300) };
+        await using var player = CreatePlayer(stub);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => player.PauseAsync(cts.Token));
+    }
+
     private static KodiJsonRpcPlayer CreatePlayer(
         StubKodiTransport stub,
         string endpoint = "http://kodi.local:8080",
