@@ -14,7 +14,7 @@ public class QueueStoreCurrentItemTests
     public void ClaimCurrent_IdleStore_ReturnsPlayingItem_And_SnapshotReportsCurrentItemId()
     {
         var store = new QueueStore();
-        var added = store.Add("dQw4w9WgXcQ", "Daft Punk - Around the World", null, 222, "dan");
+        var added = AddFirst(store);
 
         var claimed = store.ClaimCurrent(added.Id);
 
@@ -36,8 +36,8 @@ public class QueueStoreCurrentItemTests
     public void ClaimCurrent_SecondClaim_ReturnsNull_And_LeavesFirstClaimUntouched()
     {
         var store = new QueueStore();
-        var first = store.Add("dQw4w9WgXcQ", "Daft Punk - Around the World", null, 222, "dan");
-        var second = store.Add("kXYiU_JCYtU", "Daft Punk - Get Lucky", null, 249, "alice");
+        var first = AddFirst(store);
+        var second = AddSecond(store);
 
         Assert.NotNull(store.ClaimCurrent(first.Id));
 
@@ -57,7 +57,7 @@ public class QueueStoreCurrentItemTests
     public void ClaimCurrent_UnknownId_ReturnsNull_And_ChangesNothing()
     {
         var store = new QueueStore();
-        var added = store.Add("dQw4w9WgXcQ", "Daft Punk - Around the World", null, 222, "dan");
+        var added = AddFirst(store);
 
         Assert.Null(store.ClaimCurrent(Guid.NewGuid()));
 
@@ -71,7 +71,7 @@ public class QueueStoreCurrentItemTests
     public void ReleaseCurrent_ClearsCurrentItemId_And_ResetsReleasedItemToQueued()
     {
         var store = new QueueStore();
-        var added = store.Add("dQw4w9WgXcQ", "Daft Punk - Around the World", null, 222, "dan");
+        var added = AddFirst(store);
         Assert.NotNull(store.ClaimCurrent(added.Id));
 
         store.ReleaseCurrent(added.Id);
@@ -86,8 +86,8 @@ public class QueueStoreCurrentItemTests
     public void ReleaseCurrent_NonCurrentId_IsSilentNoOp()
     {
         var store = new QueueStore();
-        var first = store.Add("dQw4w9WgXcQ", "Daft Punk - Around the World", null, 222, "dan");
-        var second = store.Add("kXYiU_JCYtU", "Daft Punk - Get Lucky", null, 249, "alice");
+        var first = AddFirst(store);
+        var second = AddSecond(store);
         Assert.NotNull(store.ClaimCurrent(first.Id));
 
         // Releasing an id that is not the current item — and an id that is
@@ -102,4 +102,12 @@ public class QueueStoreCurrentItemTests
         Assert.Equal(QueueItemStatus.Queued,
             snapshot.Items.Single(i => i.Id == second.Id).Status);
     }
+
+    // Single source of truth for the fixture items (QueueAddTests const
+    // convention): a fixture change is one edit, not five.
+    private static QueueItem AddFirst(QueueStore store) =>
+        store.Add("dQw4w9WgXcQ", "Daft Punk - Around the World", null, 222, "dan");
+
+    private static QueueItem AddSecond(QueueStore store) =>
+        store.Add("kXYiU_JCYtU", "Daft Punk - Get Lucky", null, 249, "alice");
 }
