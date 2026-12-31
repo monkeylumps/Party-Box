@@ -2,8 +2,8 @@ namespace PartyBox.Api.Services;
 
 // Ticket #34 (breakdown 2/6 of #4): the real IYouTubeSearch seam. Given a query it
 // runs a single yt-dlp flat-playlist search probe via Ytdlp.NET — no YouTube Data
-// API, no API keys, no quota. Not yet reachable over HTTP; the endpoint wiring is
-// work item 3 of #4 (NoOpYouTubeSearch stays registered until then).
+// API, no API keys, no quota. Reachable over HTTP since ticket #35 (work item 3 of
+// #4): GET /api/v1/search, with NoOpYouTubeSearch retired.
 public sealed class YtdlpYouTubeSearch : IYouTubeSearch
 {
     private const string DefaultYtdlpPath = "yt-dlp";
