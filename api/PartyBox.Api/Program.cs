@@ -166,7 +166,19 @@ static QueueSnapshot GetQueueSnapshot(QueueStore store) => store.GetSnapshot();
 // blank-q guard in SearchYouTube. A missing durationSeconds binds to 0 and is
 // accepted (#47 does not list it as a 400 case). On success the created
 // QueueItem is returned as 201; a Location header is not part of the contract.
-static IResult AddToQueue(QueueStore store, AddToQueueRequest request)
+//
+// Ticket #70 (#48 part 3): the first add on an idle queue auto-starts
+// playback — ClaimCurrent's success IS the gate, never a GetSnapshot re-check
+// (two simultaneous first adds must not both play) — and every state-changing
+// add broadcasts exactly one QueueUpdated through the coordinator (the 400
+// guard returns before any broadcast). A PlayAsync failure releases the claim
+// so the item stays "Queued" (never vanishing or half-starting), logs, and
+// returns a 502 { error } body, mirroring SearchYouTube's cancellation + 502
+// pattern. Client cancellation is rethrown, not converted into a 502.
+static async Task<IResult> AddToQueue(
+    QueueStore store, AddToQueueRequest request,
+    IKodiPlayer player, QueueCoordinator coordinator,
+    ILogger<Program> logger, CancellationToken ct)
 {
     if (string.IsNullOrWhiteSpace(request.VideoId)
         || string.IsNullOrWhiteSpace(request.Title)
@@ -183,7 +195,47 @@ static IResult AddToQueue(QueueStore store, AddToQueueRequest request)
         request.DurationSeconds,
         request.AddedBy!);
 
-    return Results.Json(stored, statusCode: StatusCodes.Status201Created);
+    // Ticket #70: non-null only when nothing was playing before this add —
+    // that null-check is the auto-start gate (ClaimCurrent, #68).
+    var claimed = store.ClaimCurrent(stored.Id);
+
+    if (claimed is not null)
+    {
+        try
+        {
+            await player.PlayAsync($"https://www.youtube.com/watch?v={stored.VideoId}", ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Client disconnected mid-play: not an error - rethrow quietly,
+            // no 502, no error log (SearchYouTube pattern).
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Kodi refused to play: hand the claim back so the item returns
+            // to "Queued" and currentItemId clears, log, and surface a 502.
+            // The add was still state-changing (the item is queued), so this
+            // path broadcasts too.
+            store.ReleaseCurrent(stored.Id);
+            logger.LogError(ex, "Kodi playback failed to start for queue item '{ItemId}' (video '{VideoId}').",
+                stored.Id, stored.VideoId);
+            await coordinator.BroadcastQueueUpdatedAsync(ct);
+            // No Results.BadGateway helper exists and Results.StatusCode takes
+            // no body, so the 502 + JSON error body goes through Results.Json.
+            return Results.Json(
+                new { error = "Playback failed; the item stays in the queue." },
+                statusCode: StatusCodes.Status502BadGateway);
+        }
+    }
+
+    // Ticket #70: exactly one QueueUpdated per state-changing add. The
+    // coordinator owns the emit path — no direct _hubs.Clients use here.
+    await coordinator.BroadcastQueueUpdatedAsync(ct);
+
+    // The 201 body is the claimed item (status "Playing") when auto-start
+    // fired; the plain stored item ("Queued") when the claim was refused.
+    return Results.Json(claimed ?? stored, statusCode: StatusCodes.Status201Created);
 }
 
 // Ticket #35: standalone handler (same pattern as GetQueueSnapshot); minimal-API

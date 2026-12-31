@@ -8,9 +8,14 @@ namespace PartyBox.IntegrationTests;
 // becomes a queued item through the real WebApplicationFactory harness —
 // POST /api/v1/queue → 201 with the created QueueItem, the item shows up on
 // GET /api/v1/queue with server-assigned fields (non-empty Guid id,
-// addedAtUtc timestamp, string status "Queued", currentItemId null), the
-// legacy /api/queue alias stays byte-identical, insertion order is preserved
-// across adds, and invalid input is rejected with a 400 { error } body.
+// addedAtUtc timestamp, string status), the legacy /api/queue alias stays
+// byte-identical, insertion order is preserved across adds, and invalid input
+// is rejected with a 400 { error } body.
+//
+// Ticket #70 (#48 part 3) repin: a fresh store's first add auto-starts
+// playback, so the POST body and the GET snapshot now report the item as
+// "Playing" with currentItemId set to its id — these assertions used to pin
+// the pre-auto-start "Queued"/null pair.
 //
 // No new fakes: QueueStore is real in-memory state, not a faked seam — one
 // fresh store per factory instance, running for real inside the app exactly
@@ -47,7 +52,9 @@ public class QueueAddTests
         Assert.Equal(ValidThumbnailUrl, root.GetProperty("thumbnailUrl").GetString());
         Assert.Equal(int.Parse(ValidDurationSecondsJson), root.GetProperty("durationSeconds").GetInt32());
         Assert.Equal(ValidAddedBy, root.GetProperty("addedBy").GetString());
-        AssertQueuedStringStatus(root);
+        // Ticket #70: the first add on an idle queue auto-starts, so the 201
+        // body is the CLAIMED item — status "Playing", not "Queued".
+        AssertStringStatus(root, "Playing");
         AssertServerAssignedFields(root);
 
         // The wire shape is exactly the camelCase QueueItem contract — no
@@ -87,11 +94,18 @@ public class QueueAddTests
 
         Assert.Equal(JsonValueKind.Array, root.GetProperty("items").ValueKind);
         Assert.Equal(1, root.GetProperty("items").GetArrayLength());
-        Assert.Equal(JsonValueKind.Null, root.GetProperty("currentItemId").ValueKind);
 
         var item = root.GetProperty("items")[0];
+
+        // Ticket #70: the first add auto-started, so currentItemId is no
+        // longer null — it equals the added item's id, and the item's status
+        // is the string "Playing".
+        var currentItemId = root.GetProperty("currentItemId");
+        Assert.Equal(JsonValueKind.String, currentItemId.ValueKind);
+        Assert.Equal(item.GetProperty("id").GetString(), currentItemId.GetString());
+
         Assert.Equal(ValidAddedBy, item.GetProperty("addedBy").GetString());
-        AssertQueuedStringStatus(item);
+        AssertStringStatus(item, "Playing");
         AssertServerAssignedFields(item);
     }
 
@@ -239,14 +253,16 @@ public class QueueAddTests
     private static StringContent JsonContent(string json) =>
         new(json, Encoding.UTF8, "application/json");
 
-    // #47's contract: status is the STRING "Queued" on the wire (Program.cs
-    // registers a JsonStringEnumConverter for exactly this), not a numeric
-    // enum value.
-    private static void AssertQueuedStringStatus(JsonElement item)
+    // #47's contract: status is the STRING on the wire (Program.cs registers
+    // a JsonStringEnumConverter for exactly this), never a numeric enum value.
+    // Ticket #70 generalised the expected value into a parameter — the first
+    // add on an idle queue auto-starts and reports "Playing", later adds
+    // report "Queued" — but keeps the string-kind check.
+    private static void AssertStringStatus(JsonElement item, string expectedStatus)
     {
         var status = item.GetProperty("status");
         Assert.Equal(JsonValueKind.String, status.ValueKind);
-        Assert.Equal("Queued", status.GetString());
+        Assert.Equal(expectedStatus, status.GetString());
     }
 
     // The server-assigned pair: id is a non-empty Guid, addedAtUtc parses as
