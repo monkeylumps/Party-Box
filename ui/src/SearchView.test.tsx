@@ -7,6 +7,15 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// The enter-a-query-and-submit ritual every test shares (review fix: the
+// six-fold duplication read as Duplicated Code on the standards axis).
+function searchFor(query: string) {
+  fireEvent.change(screen.getByLabelText('Song name or artist'), {
+    target: { value: query },
+  })
+  fireEvent.submit(screen.getByRole('form', { name: 'Song search' }))
+}
+
 describe('SearchView', () => {
   it('shows the empty-query state without calling the API when the query is blank', () => {
     const fetchMock = vi.fn()
@@ -14,10 +23,7 @@ describe('SearchView', () => {
 
     render(<SearchView />)
 
-    fireEvent.change(screen.getByLabelText('Song name or artist'), {
-      target: { value: '   ' },
-    })
-    fireEvent.submit(screen.getByRole('form', { name: 'Song search' }))
+    searchFor('   ')
 
     expect(screen.queryByText('type a song name to search!')).not.toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
@@ -35,10 +41,7 @@ describe('SearchView', () => {
 
     render(<SearchView />)
 
-    fireEvent.change(screen.getByLabelText('Song name or artist'), {
-      target: { value: 'rickroll' },
-    })
-    fireEvent.submit(screen.getByRole('form', { name: 'Song search' }))
+    searchFor('rickroll')
 
     // The request is in flight: loading state, and the relative versioned
     // endpoint is fetched with the query URL-encoded.
@@ -76,10 +79,7 @@ describe('SearchView', () => {
 
     render(<SearchView />)
 
-    fireEvent.change(screen.getByLabelText('Song name or artist'), {
-      target: { value: 'never gonna give you up' },
-    })
-    fireEvent.submit(screen.getByRole('form', { name: 'Song search' }))
+    searchFor('never gonna give you up')
 
     // The query is URL-encoded on the relative versioned endpoint.
     expect(fetchMock).toHaveBeenCalledWith(
@@ -113,10 +113,7 @@ describe('SearchView', () => {
 
     render(<SearchView />)
 
-    fireEvent.change(screen.getByLabelText('Song name or artist'), {
-      target: { value: 'obscure b-side' },
-    })
-    fireEvent.submit(screen.getByRole('form', { name: 'Song search' }))
+    searchFor('obscure b-side')
 
     await waitFor(() => {
       expect(screen.queryByText('no results - try another search')).not.toBeNull()
@@ -137,10 +134,7 @@ describe('SearchView', () => {
 
     render(<SearchView />)
 
-    fireEvent.change(screen.getByLabelText('Song name or artist'), {
-      target: { value: 'rickroll' },
-    })
-    fireEvent.submit(screen.getByRole('form', { name: 'Song search' }))
+    searchFor('rickroll')
 
     await waitFor(() => {
       expect(screen.queryByText('search failed - try again')).not.toBeNull()
@@ -152,10 +146,7 @@ describe('SearchView', () => {
 
     render(<SearchView />)
 
-    fireEvent.change(screen.getByLabelText('Song name or artist'), {
-      target: { value: 'rickroll' },
-    })
-    fireEvent.submit(screen.getByRole('form', { name: 'Song search' }))
+    searchFor('rickroll')
 
     await waitFor(() => {
       expect(screen.queryByText('search failed - try again')).not.toBeNull()

@@ -58,7 +58,10 @@ body {
   margin: 0;
 }
 
-.queue-empty {
+.queue-empty,
+/* Shared with the guest search status lines (ticket #37): same voice,
+   same typography. */
+.search-state {
   margin: 0;
   font-size: 1rem;
   color: var(--text);
@@ -100,12 +103,6 @@ body {
   border-radius: 0.5rem;
   padding: 0.5rem 1rem;
   cursor: pointer;
-}
-
-.search-state {
-  margin: 0;
-  font-size: 1rem;
-  color: var(--text);
 }
 
 .search-results {
