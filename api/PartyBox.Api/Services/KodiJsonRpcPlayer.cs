@@ -64,7 +64,10 @@ public sealed class KodiJsonRpcPlayer : IKodiPlayer, IAsyncDisposable
     {
         _endpoint = Normalize(endpoint);
         _username = Normalize(username);
-        _password = Normalize(password);
+        // Credentials are used as given — never trimmed: a password with
+        // meaningful leading/trailing whitespace must not be silently altered
+        // (review finding, #53). Only the blank→null mapping applies.
+        _password = string.IsNullOrWhiteSpace(password) ? null : password;
         _logger = logger;
         _pollInterval = pollInterval;
         _startTimeout = startTimeout;
@@ -122,8 +125,13 @@ public sealed class KodiJsonRpcPlayer : IKodiPlayer, IAsyncDisposable
             ["jsonrpc"] = "2.0",
             ["id"] = id,
             ["method"] = method,
-            ["params"] = parameters is null ? null : JsonSerializer.SerializeToNode(parameters),
         };
+        // JSON-RPC 2.0: params MAY be omitted — emit the member only when there
+        // are parameters, never "params": null (review finding, #53).
+        if (parameters is not null)
+        {
+            envelope["params"] = JsonSerializer.SerializeToNode(parameters);
+        }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{_endpoint.TrimEnd('/')}/jsonrpc")
         {
