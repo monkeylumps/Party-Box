@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { SearchView } from './SearchView'
 
 // Mirror of the backend QueueSnapshot contract (camelCase JSON), per the
 // ticket #15 handoff spec and api/PartyBox.Api/Contracts.cs.
@@ -57,6 +58,9 @@ function App() {
   return (
     <main className="app">
       <h1 className="app-title">Party Box</h1>
+      {/* Guest search (ticket #37): search form + results list. Display-only —
+          add-to-queue arrives with ticket #5. */}
+      <SearchView />
       {loading ? (
         <p className="queue-loading">Loading queue...</p>
       ) : showEmpty ? (
