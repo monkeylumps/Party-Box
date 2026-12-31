@@ -16,9 +16,16 @@ public sealed class FakeYouTubeSearch : IYouTubeSearch
 
     public string? LastQuery { get; private set; }
 
+    /// <summary>
+    /// Ticket #36: when set, SearchAsync throws it after recording LastQuery —
+    /// drives the endpoint's 502 path exactly as a dead yt-dlp binary would.
+    /// </summary>
+    public Exception? Failure { get; set; }
+
     public Task<IReadOnlyList<YouTubeSearchResult>> SearchAsync(string query, CancellationToken ct = default)
     {
         LastQuery = query;
+        if (Failure is not null) throw Failure;
         return Task.FromResult<IReadOnlyList<YouTubeSearchResult>>(Results.ToList());
     }
 }
