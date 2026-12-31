@@ -9,9 +9,15 @@ var builder = WebApplication.CreateBuilder(args);
 // External seams. Ticket #35: YouTube search now uses the real yt-dlp-backed
 // implementation (YtdlpYouTubeSearch, ticket #34). The yt-dlp binary is a
 // deployment dependency resolved via YouTube:YtdlpPath (deployment docs arrive
-// with work item 6 of #4). Kodi playback stays a no-op until its feature ticket.
+// with work item 6 of #4). Ticket #56: Kodi playback follows the same pattern —
+// the real seam (KodiJsonRpcPlayer, ticket #53) is registered here, configured
+// from the Kodi:* section (blank endpoint = silent degradation; credentials and
+// env overrides documented in docs/DEPLOYMENT.md). NoOpKodiPlayer is no longer
+// registered in production; the class stays for the test harness's fake swap.
 builder.Services.AddSingleton<IYouTubeSearch, YtdlpYouTubeSearch>();
-builder.Services.AddSingleton<IKodiPlayer, NoOpKodiPlayer>();
+builder.Services.AddSingleton<IKodiPlayer>(sp => new KodiJsonRpcPlayer(
+    sp.GetRequiredService<IConfiguration>(),
+    sp.GetRequiredService<ILogger<KodiJsonRpcPlayer>>()));
 
 // Ticket #13: real-time path. SignalR ships with the ASP.NET Core shared
 // framework, so no extra package is needed. The coordinator is constructed

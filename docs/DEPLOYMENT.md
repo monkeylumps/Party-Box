@@ -68,6 +68,31 @@ If searches or metadata extraction start failing, replace the binary with the
 newest `yt-dlp.exe` release — the `YouTube:YtdlpPath` configuration does not
 change. Treat this as routine maintenance on the server.
 
+## Kodi playback configuration
+
+Playback talks to Kodi's JSON-RPC web server on the Raspberry Pi and is
+configured through three keys (env overrides use double underscores):
+
+| Key | Env override | Meaning |
+| --- | --- | --- |
+| `Kodi:Endpoint` | `Kodi__Endpoint` | Base URL of the Pi's Kodi web server, e.g. `http://<pi-host>:8080` |
+| `Kodi:Username` | `Kodi__Username` | Web-server username (Basic auth) |
+| `Kodi:Password` | `Kodi__Password` | Web-server password (Basic auth) |
+
+`appsettings.json` ships with `"Kodi": { "Endpoint": "" }`. A blank endpoint is
+a supported silent-degradation mode: the app starts normally, logs "Kodi
+endpoint not configured; playback disabled" at startup, and play commands
+complete without contacting Kodi. Never put real credential values in
+appsettings.json — they are deployment-host secrets.
+
+The Pi's Kodi web-server username/password are set in the Kodi UI and are
+currently stored on the host in the repo-root `.env` file as
+`KODI_WEB_USER`/`KODI_WEB_PASS`. .NET does not read `.env` natively, so the
+API process must receive them as `Kodi__Username`/`Kodi__Password` environment
+variables — either in the service's environment or via a launcher that sources
+`.env` first. After setting them, restart the API: the "endpoint not
+configured" warning should disappear from the startup log.
+
 ## Post-deploy verification
 
 After deploying, run a live search against the server (dev default port is
