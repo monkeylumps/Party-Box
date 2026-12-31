@@ -8,7 +8,9 @@ namespace PartyBox.Api.Services;
 /// <summary>
 /// Ticket #53: the first working piece of the production <see cref="IKodiPlayer"/> —
 /// authenticates to Kodi's JSON-RPC endpoint over HTTP and sends a play command
-/// carrying a YouTube URL through the SendToKodi addon. Configured from app
+/// carrying a YouTube URL through the SendToKodi addon. Ticket #54 added the
+/// pause/resume/stop commands (<c>Player.PlayPause</c>/<c>Player.Stop</c> against
+/// the resolved active video player). Configured from app
 /// settings (<c>Kodi:Endpoint</c>, <c>Kodi:Username</c>, <c>Kodi:Password</c>;
 /// env overrides <c>Kodi__Endpoint</c>/<c>Kodi__Username</c>/<c>Kodi__Password</c>).
 /// Keeps the app running silently when no Kodi endpoint is configured.
@@ -25,13 +27,13 @@ public sealed class KodiJsonRpcPlayer : IKodiPlayer, IAsyncDisposable
     private int _nextId;
 
     // Accepted and stored per the ticket; consumed by the end-of-track polling
-    // ticket (#54). Assigned but not read yet — the suppression is deliberate.
+    // ticket (#55). Assigned but not read yet — the suppression is deliberate.
 #pragma warning disable CS0414
     private readonly TimeSpan? _pollInterval;
     private readonly TimeSpan? _startTimeout;
 #pragma warning restore CS0414
 
-    // Never raised by this ticket (end-of-track detection is #54); the CS0067
+    // Never raised by this ticket (end-of-track detection is #55); the CS0067
     // suppression is deliberate — the event exists to satisfy IKodiPlayer.
     // Same pattern as NoOpKodiPlayer.
 #pragma warning disable CS0067
@@ -97,14 +99,77 @@ public sealed class KodiJsonRpcPlayer : IKodiPlayer, IAsyncDisposable
         await SendRpcAsync("Player.Open", new { item = new { file = pluginUrl } }, ct).ConfigureAwait(false);
     }
 
-    // Ticket #53: guard-clause only — the actual Player.PlayPause/Player.Stop RPCs
-    // arrive in the end-of-track ticket (#54). Until then these complete silently,
-    // whether or not an endpoint is configured (honest no-ops, not stubs that throw).
-    public Task PauseAsync(CancellationToken ct = default) => Task.CompletedTask;
+    /// <summary>
+    /// Ticket #54: deterministic pause — <c>Player.PlayPause</c> with
+    /// <c>play=false</c> against the active video player. Prototype decision
+    /// carried forward from #49: PlayPause is unambiguous, unlike
+    /// <c>Input.ExecuteAction</c>/toggle.
+    /// </summary>
+    public async Task PauseAsync(CancellationToken ct = default)
+    {
+        if (_endpoint is null)
+        {
+            // Blank-endpoint contract (ticket #54): complete silently — only
+            // PlayAsync logs a per-call error (part 1).
+            return;
+        }
 
-    public Task ResumeAsync(CancellationToken ct = default) => Task.CompletedTask;
+        var playerid = await GetActiveVideoPlayerIdAsync(ct).ConfigureAwait(false);
+        await SendRpcAsync("Player.PlayPause", new { playerid, play = false }, ct).ConfigureAwait(false);
+    }
 
-    public Task StopAsync(CancellationToken ct = default) => Task.CompletedTask;
+    /// <summary>
+    /// Ticket #54: resume — <c>Player.PlayPause</c> with <c>play=true</c> against
+    /// the active video player (the counterpart of <see cref="PauseAsync"/>).
+    /// </summary>
+    public async Task ResumeAsync(CancellationToken ct = default)
+    {
+        if (_endpoint is null)
+        {
+            return; // Blank endpoint: complete silently (ticket #54 contract).
+        }
+
+        var playerid = await GetActiveVideoPlayerIdAsync(ct).ConfigureAwait(false);
+        await SendRpcAsync("Player.PlayPause", new { playerid, play = true }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Ticket #54: stop — <c>Player.Stop</c> (no play flag) against the active
+    /// video player.
+    /// </summary>
+    public async Task StopAsync(CancellationToken ct = default)
+    {
+        if (_endpoint is null)
+        {
+            return; // Blank endpoint: complete silently (ticket #54 contract).
+        }
+
+        var playerid = await GetActiveVideoPlayerIdAsync(ct).ConfigureAwait(false);
+        await SendRpcAsync("Player.Stop", new { playerid }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Ticket #54: resolves the active video player per command call — never cached
+    /// across calls (the end-of-track ticket #55 owns polling). Kodi reports a list
+    /// like [{"playerid":1,"type":"video"}]; take the playerid of the first video
+    /// entry, falling back to 1 (Kodi's default video player) when the list is
+    /// empty or reports no video player.
+    /// </summary>
+    private async Task<int> GetActiveVideoPlayerIdAsync(CancellationToken ct)
+    {
+        var result = await SendRpcAsync("Player.GetActivePlayers", null, ct).ConfigureAwait(false);
+        if (result is JsonArray players)
+        {
+            foreach (var player in players)
+            {
+                if (player?["type"]?.GetValue<string>() == "video" && player["playerid"] is { } playerid)
+                {
+                    return playerid.GetValue<int>();
+                }
+            }
+        }
+        return 1;
+    }
 
     /// <summary>
     /// The single HTTP chokepoint (ticket #53): POST the JSON-RPC 2.0 envelope to

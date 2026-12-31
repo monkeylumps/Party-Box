@@ -153,18 +153,124 @@ public sealed class KodiPlayerTests
     }
 
     [Fact]
-    public async Task Pause_Resume_And_Stop_Are_Honest_NoOps_That_Call_Kodi_No_Yet()
+    public async Task PauseAsync_Resolves_The_Active_Video_Player_And_Sends_PlayPause_Play_False()
     {
-        // Ticket #53: guard-clause only — the actual Player.PlayPause/Player.Stop
-        // RPCs arrive in the next ticket; until then these complete silently.
+        // Ticket #54: pause resolves the active video player via Player.GetActivePlayers
+        // (no params member — part-1 JSON-RPC 2.0 convention) and issues the
+        // deterministic Player.PlayPause with play=false against it.
         var stub = new StubKodiTransport();
         await using var player = CreatePlayer(stub);
+
+        await player.PauseAsync();
+
+        Assert.Equal(2, stub.Calls.Count);
+        var resolve = stub.Calls[0];
+        Assert.Equal("Player.GetActivePlayers", resolve.RpcMethod);
+        Assert.Null(resolve.RpcParams);
+        var pause = stub.Calls[1];
+        Assert.Equal("Player.PlayPause", pause.RpcMethod);
+        Assert.Equal(1, pause.RpcParams!["playerid"]!.GetValue<int>());
+        Assert.False(pause.RpcParams["play"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task ResumeAsync_Sends_PlayPause_Play_True_Against_The_Active_Video_Player()
+    {
+        // Ticket #54: resume is the same Player.PlayPause call with play=true.
+        var stub = new StubKodiTransport();
+        await using var player = CreatePlayer(stub);
+
+        await player.ResumeAsync();
+
+        Assert.Equal(2, stub.Calls.Count);
+        Assert.Equal("Player.GetActivePlayers", stub.Calls[0].RpcMethod);
+        var resume = stub.Calls[1];
+        Assert.Equal("Player.PlayPause", resume.RpcMethod);
+        Assert.Equal(1, resume.RpcParams!["playerid"]!.GetValue<int>());
+        Assert.True(resume.RpcParams["play"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task StopAsync_Sends_PlayerStop_Against_The_Active_Video_Player()
+    {
+        // Ticket #54: stop is Player.Stop (no play flag) against the resolved player.
+        var stub = new StubKodiTransport();
+        await using var player = CreatePlayer(stub);
+
+        await player.StopAsync();
+
+        Assert.Equal(2, stub.Calls.Count);
+        Assert.Equal("Player.GetActivePlayers", stub.Calls[0].RpcMethod);
+        var stop = stub.Calls[1];
+        Assert.Equal("Player.Stop", stop.RpcMethod);
+        Assert.Equal(1, stop.RpcParams!["playerid"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Commands_Fall_Back_To_PlayerId_1_When_No_Active_Video_Player_Is_Reported()
+    {
+        // Ticket #54: an empty GetActivePlayers list still fires the command
+        // against playerid=1 — Kodi's default video player.
+        var stub = new StubKodiTransport { ActivePlayersJson = "[]" };
+        await using var player = CreatePlayer(stub);
+
+        await player.PauseAsync();
+
+        var pause = stub.Calls[1];
+        Assert.Equal("Player.PlayPause", pause.RpcMethod);
+        Assert.Equal(1, pause.RpcParams!["playerid"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Commands_Pick_The_First_Video_Entry_Not_Just_The_First_Player()
+    {
+        // Ticket #54: resolution takes the first entry with type == "video"; an
+        // audio player listed first must be skipped.
+        var stub = new StubKodiTransport
+        {
+            ActivePlayersJson = """[{"playerid":2,"type":"audio"},{"playerid":3,"type":"video"}]""",
+        };
+        await using var player = CreatePlayer(stub);
+
+        await player.ResumeAsync();
+
+        var resume = stub.Calls[1];
+        Assert.Equal("Player.PlayPause", resume.RpcMethod);
+        Assert.Equal(3, resume.RpcParams!["playerid"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Commands_Resolve_The_Active_Player_PerCall_Not_Cached()
+    {
+        // Ticket #54: "Resolve per command call — do not cache across calls"
+        // (the end-of-track ticket #55 owns polling).
+        var stub = new StubKodiTransport();
+        await using var player = CreatePlayer(stub);
+
+        await player.PauseAsync();
+        stub.ActivePlayersJson = """[{"playerid":5,"type":"video"}]""";
+        await player.ResumeAsync();
+
+        Assert.Equal(1, stub.Calls[1].RpcParams!["playerid"]!.GetValue<int>());
+        Assert.Equal(5, stub.Calls[3].RpcParams!["playerid"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Commands_Without_Configured_Endpoint_Complete_Silently_Without_Calls_Or_Error_Logs()
+    {
+        // Ticket #54 blank-endpoint contract: pause/resume/stop complete without
+        // throwing, without transport calls and without error logs — only
+        // PlayAsync logs a per-call error (part 1).
+        var stub = new StubKodiTransport();
+        var logger = new CapturingLogger();
+        await using var player = new KodiJsonRpcPlayer("   ", null, null, logger, stub);
 
         await player.PauseAsync();
         await player.ResumeAsync();
         await player.StopAsync();
 
         Assert.Empty(stub.Calls);
+        Assert.DoesNotContain(logger.Entries, e => e.Level == LogLevel.Error);
     }
 
     private static KodiJsonRpcPlayer CreatePlayer(
@@ -189,6 +295,13 @@ public sealed class KodiPlayerTests
         /// <summary>When set, answered instead of the normal OK result (a JSON-RPC error envelope).</summary>
         public string? ErrorResponse { get; set; }
 
+        /// <summary>
+        /// The result list answered for Player.GetActivePlayers (ticket #54) —
+        /// configurable so tests can exercise the video-player resolution and its
+        /// fallback. Defaults to Kodi's documented shape for one active video player.
+        /// </summary>
+        public string ActivePlayersJson { get; set; } = """[{"playerid":1,"type":"video"}]""";
+
         /// <summary>Simulated response latency; the passed cancellation token is honoured.</summary>
         public TimeSpan Delay { get; set; }
 
@@ -206,9 +319,22 @@ public sealed class KodiPlayerTests
             var body = request.Content is null
                 ? string.Empty
                 : await request.Content.ReadAsStringAsync(cancellationToken);
-            lock (_gate) _calls.Add(new RecordedCall(request, body));
+            RecordedCall call;
+            lock (_gate)
+            {
+                call = new RecordedCall(request, body);
+                _calls.Add(call);
+            }
 
-            var json = ErrorResponse ?? """{"jsonrpc":"2.0","id":1,"result":"OK"}""";
+            // Answer per RPC method (ticket #54): Player.GetActivePlayers gets the
+            // configurable active-player list; every other method gets the plain OK result.
+            string json;
+            if (ErrorResponse is not null)
+                json = ErrorResponse;
+            else if (call.RpcMethod == "Player.GetActivePlayers")
+                json = $$"""{"jsonrpc":"2.0","id":1,"result":{{ActivePlayersJson}}}""";
+            else
+                json = """{"jsonrpc":"2.0","id":1,"result":"OK"}""";
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json"),
