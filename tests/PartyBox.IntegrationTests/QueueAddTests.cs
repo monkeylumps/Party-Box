@@ -160,6 +160,11 @@ public class QueueAddTests
         Assert.Equal("alice", items[0].GetProperty("addedBy").GetString());
         Assert.Equal("kXYiU_JCYtU", items[1].GetProperty("videoId").GetString());
         Assert.Equal("bob", items[1].GetProperty("addedBy").GetString());
+        // #70 review fix: the second add never auto-starts, so it reports
+        // "Queued" on the wire. Restores the wire-level "Queued" coverage
+        // the #70 repin moved out of the first-add test, and gives
+        // AssertStringStatus's expectedStatus parameter a second consumer.
+        AssertStringStatus(items[1], "Queued");
     }
 
     [Fact]
