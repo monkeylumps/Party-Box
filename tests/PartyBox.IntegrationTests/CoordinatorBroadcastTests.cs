@@ -79,7 +79,11 @@ public class CoordinatorBroadcastTests
         Assert.Equal(VideoId, item.VideoId);
         Assert.Equal(Title, item.Title);
         Assert.Equal(AddedBy, item.AddedBy);
-        Assert.Null(snapshot.CurrentItemId);
+        // Ticket #70 repin — outside #70's declared write scope, forced by its
+        // "full suite green" acceptance criterion: the first add auto-starts,
+        // so the added item IS the current item. This pin asserted the
+        // pre-auto-start behaviour (#69 landed before auto-start did).
+        Assert.Equal(item.Id, snapshot.CurrentItemId);
     }
 
     // Hand-built wire JSON for POST /api/v1/queue (QueueAddTests pattern): the
